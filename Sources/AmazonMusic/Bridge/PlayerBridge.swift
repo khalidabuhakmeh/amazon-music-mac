@@ -39,6 +39,11 @@ final class PlayerBridge {
             state.markUnhealthy("bridge.js missing from app bundle")
         }
         web.onNavigationStart = { [weak self] in self?.startWatchdog() }
+        web.isPlaying = { [weak self] in self?.state.isPlaying ?? false }
+        web.onProcessTerminated = { [weak self] in
+            self?.isReady = false
+            self?.state.resetAfterWebProcessLoss()
+        }
         startWatchdog()
     }
 

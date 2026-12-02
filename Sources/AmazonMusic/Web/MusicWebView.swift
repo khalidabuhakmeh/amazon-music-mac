@@ -8,6 +8,7 @@
 
 import AppKit
 import Observation
+import os
 import SwiftUI
 import WebKit
 
@@ -124,6 +125,88 @@ final class WebController {
     func start() {
         goHome()
         observeSettings()
+        startRecoveryMonitoring()
+    }
+
+    // MARK: Recovery (WebContent termination, wake, idle reload). Only started from start() (normal mode).
+    private static let log = Logger(subsystem: "com.khalidabuhakmeh.amazonmusic", category: "web")
+    @ObservationIgnored var onProcessTerminated: (@MainActor () -> Void)?
+    @ObservationIgnored var isPlaying: @MainActor () -> Bool = { false }
+    @ObservationIgnored private var terminationGuard = TerminationLoopGuard()
+    @ObservationIgnored private var lastGoodURL: URL?
+    @ObservationIgnored private var pageLoadedAt = Date()
+    @ObservationIgnored private var pausedSince: Date?
+    @ObservationIgnored private var idleTimer: Timer?
+    @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+
+    private func startRecoveryMonitoring() {
+        guard idleTimer == nil else { return }
+        pageLoadedAt = Date()
+        let timer = Timer(timeInterval: IdleReloadPolicy.checkInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.idleCheck() }
+        }
+        timer.tolerance = IdleReloadPolicy.checkTolerance
+        RunLoop.main.add(timer, forMode: .common)
+        idleTimer = timer
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkAliveAfterWake() }
+        }
+    }
+
+    func stopRecoveryMonitoring() {
+        idleTimer?.invalidate(); idleTimer = nil
+        if let o = wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(o); wakeObserver = nil }
+    }
+
+    /// Called on didFinish of a main-frame navigation (not SPA pushState).
+    fileprivate func pageDidFinishLoad() {
+        pageLoadedAt = Date()
+        if let u = webView.url { lastGoodURL = u }
+    }
+
+    /// Reloads by loading a request (plain reload() can be a no-op on a dead process).
+    private func reloadFromScratch() {
+        let url = webView.url ?? lastGoodURL ?? URL(string: settings.startURL) ?? URL(string: AppSettings.defaultStartURL)!
+        webView.load(URLRequest(url: url))
+    }
+
+    fileprivate func webProcessDidTerminate() {
+        onProcessTerminated?()
+        if terminationGuard.recordTermination(at: Date()) {
+            Self.log.error("web content process terminated; reloading")
+            reloadFromScratch()
+        } else {
+            Self.log.error("web content process terminated repeatedly; auto-reload suspended, reload manually")
+        }
+    }
+
+    private func checkAliveAfterWake() {
+        if webView.url == nil { webProcessDidTerminate(); return }
+        var answered = false
+        webView.evaluateJavaScript("1") { _, error in
+            answered = error == nil
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, !answered else { return }
+            Self.log.error("web view unresponsive after wake; reloading")
+            self.onProcessTerminated?()
+            self.reloadFromScratch()
+        }
+    }
+
+    private func idleCheck(now: Date = Date()) {
+        let playing = isPlaying()
+        if playing { pausedSince = nil; return }
+        if pausedSince == nil { pausedSince = now }
+        guard IdleReloadPolicy.shouldReload(pageAge: now.timeIntervalSince(pageLoadedAt),
+                                            pausedFor: now.timeIntervalSince(pausedSince ?? now),
+                                            isPlaying: playing) else { return }
+        Self.log.info("idle reload to shed page memory")
+        pageLoadedAt = now
+        reloadFromScratch()
     }
 
     /// Live apply: re-arms itself after each change. UA change => set customUserAgent + reload;
@@ -234,6 +317,7 @@ private final class WebDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        controller?.pageDidFinishLoad()
         controller?.applyTheme()
         controller?.applyHideSections() // page loads/SPA reloads reset in-page state
     }
@@ -242,7 +326,10 @@ private final class WebDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         controller?.onNavigationStart?()
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if let popup = controller?.popups.first(where: { $0.webView === webView }) { popup.close(); return }
+        controller?.webProcessDidTerminate()
+    }
 }
 
 /// Hosts the app's single WKWebView. Never creates a new one.

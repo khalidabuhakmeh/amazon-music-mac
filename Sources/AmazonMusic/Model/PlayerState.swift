@@ -169,6 +169,22 @@ final class PlayerState {
         return reported
     }
 
+    /// The WebContent process died: whatever the page last reported is stale. Same end state as the page
+    /// reporting "no track, not playing" via `apply(.state)`; the next bridge message repopulates it.
+    func resetAfterWebProcessLoss() {
+        track = nil
+        isPlaying = false
+        position = nil
+        positionTimestamp = nil
+        upNext = []
+        confirmedLiked = nil; pendingLike = nil
+        confirmedShuffle = nil; pendingShuffle = nil
+        confirmedRepeat = nil; pendingRepeat = nil
+        reportedCanPlaySimilar = false
+        reportedCanJump = false
+        endSimilar(); endJump()
+    }
+
     func markUnhealthy(_ reason: String) {
         if bridgeHealthy { bridgeHealthy = false }
         if lastError != reason { lastError = reason }

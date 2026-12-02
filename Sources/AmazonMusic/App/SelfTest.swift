@@ -27,8 +27,19 @@ enum SelfTest {
         report("menu-titles", checkMenuTitles())
         report("url-router", checkURLRouter())
         report("intent-titles", checkIntentTitles())
+        report("web-recovery-policy", checkWebRecoveryPolicy())
         report("integrations-smoke", await integrationsSmoke())
         return failed ? 1 : 0
+    }
+
+    static func checkWebRecoveryPolicy() -> String? {
+        let old = IdleReloadPolicy.maxPageAge + 1, long = IdleReloadPolicy.minPausedFor
+        guard IdleReloadPolicy.shouldReload(pageAge: old, pausedFor: long, isPlaying: false) else { return "idle reload should fire" }
+        guard !IdleReloadPolicy.shouldReload(pageAge: old, pausedFor: long, isPlaying: true) else { return "idle reload must not fire while playing" }
+        var g = TerminationLoopGuard()
+        let t0 = Date(timeIntervalSince1970: 0)
+        let results = (0..<4).map { g.recordTermination(at: t0 + Double($0)) }
+        return results == [true, true, true, false] ? nil : "termination guard results \(results)"
     }
 
     static func checkIntentTitles() -> String? {
