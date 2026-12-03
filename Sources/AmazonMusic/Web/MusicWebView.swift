@@ -204,7 +204,7 @@ final class WebController {
         guard IdleReloadPolicy.shouldReload(pageAge: now.timeIntervalSince(pageLoadedAt),
                                             pausedFor: now.timeIntervalSince(pausedSince ?? now),
                                             isPlaying: playing) else { return }
-        Self.log.info("idle reload to shed page memory")
+        Self.log.notice("idle reload to shed page memory")
         pageLoadedAt = now
         reloadFromScratch()
     }
