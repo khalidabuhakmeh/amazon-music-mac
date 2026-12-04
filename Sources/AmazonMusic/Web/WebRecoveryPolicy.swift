@@ -1,11 +1,14 @@
 import Foundation
 
 /// Pure decision for the idle reload that sheds the SPA's accumulated heap. Constants live here only.
+/// The page grows during long listening sessions (790 MB after 23 h) until SPA navigations stall on GC,
+/// so an old page reloads at the first real pause. Never while playing: a reload would cut the track.
+/// `minPausedFor` skips brief pause/resume taps; a short `checkInterval` catches pauses between long sessions.
 enum IdleReloadPolicy {
-    static let maxPageAge: TimeInterval = 12 * 3600
-    static let minPausedFor: TimeInterval = 10 * 60
-    static let checkInterval: TimeInterval = 5 * 60
-    static let checkTolerance: TimeInterval = 60
+    static let maxPageAge: TimeInterval = 6 * 3600
+    static let minPausedFor: TimeInterval = 2 * 60
+    static let checkInterval: TimeInterval = 30
+    static let checkTolerance: TimeInterval = 10
 
     static func shouldReload(pageAge: TimeInterval, pausedFor: TimeInterval, isPlaying: Bool) -> Bool {
         !isPlaying && pageAge > maxPageAge && pausedFor >= minPausedFor
