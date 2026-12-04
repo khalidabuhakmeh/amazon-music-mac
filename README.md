@@ -110,12 +110,14 @@ The app binary doubles as a CLI, `amazonmusic`. It talks to the running app over
 
 More: `amazonmusic help`, `amazonmusic help <command>`, `amazonmusic help --json`. Exit codes: 0 ok, 1 error, 2 usage, 3 not found, 4 app not running. There are no destructive commands.
 
-**Install.** `scripts/build.sh --open` links `~/.local/bin/amazonmusic` to the installed app. For a release install:
+**Install.** For a release install:
 
 ```sh
 mkdir -p ~/.local/bin
 ln -sf /Applications/AmazonMusic.app/Contents/MacOS/AmazonMusic ~/.local/bin/amazonmusic
 ```
+
+`scripts/build.sh --open` creates the link to its dev copy in `~/Applications` only if no link exists yet; it never repoints an existing one. While a dev copy is running, the command talks to it (both copies share one socket).
 
 **MCP.** `amazonmusic mcp` serves the same commands as MCP tools over stdio; read-only ones carry `readOnlyHint`. For Claude Code:
 

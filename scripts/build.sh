@@ -26,8 +26,11 @@ if [ "$OPEN" = 1 ]; then
   rm -rf ~/Applications/AmazonMusic.app
   cp -R "$APP" ~/Applications/AmazonMusic.app
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R -trusted ~/Applications/AmazonMusic.app
-  # The agent CLI: the app binary under a short name on PATH.
+  # The agent CLI: the app binary under a short name on PATH. Only created if missing, so an existing
+  # link (e.g. to the release install in /Applications) is never repointed at this dev copy.
   mkdir -p ~/.local/bin
-  ln -sf ~/Applications/AmazonMusic.app/Contents/MacOS/AmazonMusic ~/.local/bin/amazonmusic
+  if [ ! -e ~/.local/bin/amazonmusic ] && [ ! -L ~/.local/bin/amazonmusic ]; then
+    ln -s ~/Applications/AmazonMusic.app/Contents/MacOS/AmazonMusic ~/.local/bin/amazonmusic
+  fi
   open ~/Applications/AmazonMusic.app
 fi
